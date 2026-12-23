@@ -26,6 +26,9 @@ class Bot:
         self.active: set[str] = set()
         self.lock = threading.Lock()
 
+    def announce_waiting(self) -> None:
+        log.info("Waiting for challenges at https://lichess.org/@/%s (Ctrl+C to stop)", self.bot_id)
+
     def run(self) -> None:
         """Listen forever and reconnect with a growing delay if the connection drops."""
         delay = 1
@@ -88,3 +91,6 @@ class Bot:
         finally:
             with self.lock:
                 self.active.discard(game_id)
+                idle = not self.active
+            if idle:
+                self.announce_waiting()
