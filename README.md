@@ -21,7 +21,7 @@ flowchart LR
 
 - The board is rebuilt from the full move list on every update, so it always matches the server.
 - Stockfish receives the real clocks and manages its own time, with a limit per move.
-- Dropped connections are retried with a growing delay, and running games continue.
+- Dropped or silent connections are detected and retried with a growing delay, and running games continue.
 - The API token is read from the environment and never stored in the code.
 
 ## Run
@@ -40,6 +40,8 @@ pip install -r requirements.txt
 python -m lichess_bot          # wait for challenges
 python -m lichess_bot --ai 3   # start a game against Lichess AI level 3
 ```
+
+The bot keeps running after a game and waits for the next challenge. Stop it with Ctrl+C.
 
 ## Settings
 
