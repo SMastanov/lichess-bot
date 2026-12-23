@@ -1,20 +1,23 @@
 import random
 import shutil
+import socket
 import threading
 import time
 from datetime import timedelta
 from types import SimpleNamespace
 
+import berserk
 import chess
 import chess.engine
 import pytest
 from berserk.exceptions import BerserkError
 
 from lichess_bot import bot as bot_module
-from lichess_bot.bot import Bot
+from lichess_bot.bot import NETWORK_ERRORS, Bot
 from lichess_bot.challenges import decline_reason
 from lichess_bot.config import Config
 from lichess_bot.game import Game, build_board, think_limit
+from lichess_bot.session import LichessSession
 
 STOCKFISH = shutil.which("stockfish") or "/usr/games/stockfish"
 
@@ -135,6 +138,29 @@ def test_same_position_is_answered_once():
     assert len(lichess.posted) == 1
 
 
+def test_silent_connection_times_out(monkeypatch):
+    monkeypatch.setattr(LichessSession, "timeout", (1, 0.3))
+    with socket.create_server(("127.0.0.1", 0)) as server:
+
+        def answer_then_go_silent():
+            connection, _ = server.accept()
+            connection.recv(4096)
+            connection.sendall(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\n"
+                b"Transfer-Encoding: chunked\r\n\r\n1\r\n\n\r\n"
+            )
+            time.sleep(2)
+            connection.close()
+
+        threading.Thread(target=answer_then_go_silent, daemon=True).start()
+        url = f"http://127.0.0.1:{server.getsockname()[1]}"
+        client = berserk.Client(LichessSession("x"), base_url=url)
+        start = time.monotonic()
+        with pytest.raises(NETWORK_ERRORS):
+            list(client.bots.stream_incoming_events())
+        assert time.monotonic() - start < 1.5
+
+
 def test_missing_token_stops_with_clear_message(monkeypatch):
     monkeypatch.delenv("LICHESS_TOKEN", raising=False)
     with pytest.raises(SystemExit, match="LICHESS_TOKEN"):
@@ -142,7 +168,8 @@ def test_missing_token_stops_with_clear_message(monkeypatch):
 
 
 @pytest.mark.parametrize("white", [True, False])
-def test_full_game_with_stockfish_survives_disconnect(white, monkeypatch):
+def test_full_game_with_stockfish_survives_disconnect(white, monkeypatch, caplog):
+    caplog.set_level("INFO")
     monkeypatch.setattr(bot_module.time, "sleep", lambda _: None)
     lichess = FakeLichess(bot_is_white=white, drop_after=6)
     bot = Bot(lichess, Config(token="x", stockfish_path=STOCKFISH, skill_level=5))
@@ -155,4 +182,5 @@ def test_full_game_with_stockfish_survives_disconnect(white, monkeypatch):
     while bot.active and time.monotonic() < deadline:
         threading.Event().wait(0.05)
     assert not bot.active
+    assert "Waiting for challenges" in caplog.text
     assert lichess.state()["status"] == "mate"
