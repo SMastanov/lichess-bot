@@ -1,0 +1,7 @@
+services:
+  bot:
+    build: .
+    env_file: .env
+    environment:
+      STOCKFISH_PATH: /usr/games/stockfish
+    restart: unless-stopped

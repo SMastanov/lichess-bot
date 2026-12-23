@@ -1,0 +1,3 @@
+berserk==0.14.0
+chess==2.0.0
+python-dotenv==1.2.4
